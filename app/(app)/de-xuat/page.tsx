@@ -16,6 +16,7 @@ import {
 import { taoPhieuDeXuat, xuatPhieuDeXuat } from "@/lib/xuatWord";
 import { taiDanhSachDeXuat } from "@/lib/xuatExcel";
 import { nhan, nutChinh, nutNho, nutPhu, o, oNho } from "@/lib/ui";
+import HangCoGian from "@/components/HangCoGian";
 import Modal from "@/components/Modal";
 import XemTruocWord from "@/components/XemTruocWord";
 import TruongUV, { formTuUV, payloadTuForm, type FormUV } from "@/components/TruongUV";
@@ -188,18 +189,18 @@ export default function TrangDeXuat() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-4 xl:flex xl:h-[calc(100vh-3rem)] xl:flex-col xl:gap-4 xl:space-y-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">II. QUẢN LÝ ĐỀ XUẤT TUYỂN DỤNG</h1>
         <button className={nutPhu} onClick={taiExcel} disabled={hienThi.length === 0}>
           Tải danh sách Excel ({hienThi.length})
         </button>
       </div>
-      <p className="text-sm text-gray-600">
+      <p className="shrink-0 text-sm text-gray-600">
         Danh sách dưới đây gồm các ứng viên có kết quả <b>{DAT_PV}</b> (đặt ở mục I).
       </p>
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl bg-white p-4 shadow sm:grid-cols-3">
+      <div className="grid shrink-0 grid-cols-1 gap-3 rounded-xl bg-white p-4 shadow sm:grid-cols-3">
         <div>
           <label className={nhan}>Tìm nhanh</label>
           <input
@@ -228,12 +229,15 @@ export default function TrangDeXuat() {
         </div>
       </div>
 
-      {loi && <p className="text-sm text-red-600">{loi}</p>}
+      {loi && <p className="shrink-0 text-sm text-red-600">{loi}</p>}
 
+      {/* Vùng cuộn: tiêu đề cột dính trên cùng, bộ lọc ở trên luôn hiện */}
+      <div className="xl:min-h-0 xl:flex-1 xl:overflow-auto">
+      <div className="space-y-3">
       {/* Tiêu đề cột (chỉ hiện trên màn hình lớn) */}
       <div
         className={
-          "hidden rounded-lg bg-green-800 px-4 py-2 text-sm font-semibold text-white " +
+          "hidden rounded-lg bg-green-800 px-4 py-2 text-sm font-semibold text-white xl:sticky xl:top-0 xl:z-10 " +
           LUOI
         }
       >
@@ -249,12 +253,9 @@ export default function TrangDeXuat() {
         const d = dxTheoUV.get(u.id) ?? null;
         const tt = d?.tinh_trang ?? "Chưa trình";
         return (
-          <div
+          <HangCoGian
             key={u.id}
-            className={
-              "space-y-3 rounded-xl bg-white p-4 text-sm shadow xl:space-y-0 xl:rounded-lg " +
-              LUOI
-            }
+            className={"space-y-3 p-4 text-sm xl:space-y-0 " + LUOI}
           >
             <Cot ten="Mã UV">
               <span className="font-mono">{u.ma_uv}</span>
@@ -331,7 +332,7 @@ export default function TrangDeXuat() {
                 )}
               </div>
             </Cot>
-          </div>
+          </HangCoGian>
         );
       })}
 
@@ -340,6 +341,8 @@ export default function TrangDeXuat() {
           Không có ứng viên phù hợp.
         </p>
       )}
+      </div>
+      </div>
 
       {mo && (
         <FormDeXuat

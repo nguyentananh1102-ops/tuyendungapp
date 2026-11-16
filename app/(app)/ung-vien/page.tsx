@@ -21,6 +21,7 @@ import {
 import { nhan, nutChinh, nutNho, nutPhu, o, oNho } from "@/lib/ui";
 import Modal from "@/components/Modal";
 import FormUngVien from "@/components/FormUngVien";
+import HangCoGian from "@/components/HangCoGian";
 import ImportUV from "@/components/ImportUV";
 
 const KHONG_CO = "__khong_co__";
@@ -169,8 +170,8 @@ export default function TrangUngVien() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-4 xl:flex xl:h-[calc(100vh-3rem)] xl:flex-col xl:gap-4 xl:space-y-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">I. QUẢN LÝ ỨNG VIÊN</h1>
         <div className="flex flex-wrap gap-2">
           <button className={nutPhu} onClick={() => setMoImport(true)}>
@@ -183,7 +184,7 @@ export default function TrangUngVien() {
       </div>
 
       {/* Bộ lọc */}
-      <div className="grid grid-cols-1 gap-3 rounded-xl bg-white p-4 shadow sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid shrink-0 grid-cols-1 gap-3 rounded-xl bg-white p-4 shadow sm:grid-cols-2 xl:grid-cols-5">
         <div>
           <label className={nhan}>Ứng tuyển từ ngày</label>
           <input className={o} type="date" value={tu} onChange={(e) => setTu(e.target.value)} />
@@ -230,14 +231,15 @@ export default function TrangUngVien() {
         </div>
       </div>
 
-      {loi && <p className="text-sm text-red-600">{loi}</p>}
+      {loi && <p className="shrink-0 text-sm text-red-600">{loi}</p>}
 
-      <div className="xl:overflow-x-auto">
+      {/* Vùng cuộn: tiêu đề cột dính trên cùng, bộ lọc ở trên luôn hiện */}
+      <div className="xl:min-h-0 xl:flex-1 xl:overflow-auto">
       <div className="space-y-3 xl:min-w-[1200px]">
       {/* Tiêu đề cột (chỉ hiện trên màn hình lớn) */}
       <div
         className={
-          "hidden rounded-lg bg-green-800 px-4 py-2 text-sm font-semibold text-white " +
+          "hidden rounded-lg bg-green-800 px-4 py-2 text-sm font-semibold text-white xl:sticky xl:top-0 xl:z-10 " +
           LUOI
         }
       >
@@ -256,12 +258,9 @@ export default function TrangUngVien() {
         const dsLH = lhTheoUV.get(u.id) ?? [];
         const dsPV = pvTheoUV.get(u.id) ?? [];
         return (
-          <div
+          <HangCoGian
             key={u.id}
-            className={
-              "space-y-3 rounded-xl bg-white p-4 text-sm shadow xl:space-y-0 xl:rounded-lg " +
-              LUOI
-            }
+            className={"space-y-3 p-4 text-sm xl:space-y-0 " + LUOI}
           >
             <Cot ten="Mã UV">
               <span className="font-mono">{u.ma_uv}</span>
@@ -285,6 +284,12 @@ export default function TrangUngVien() {
               <p className="whitespace-pre-line">{u.kinh_nghiem}</p>
             </Cot>
             <Cot ten="Lịch sử liên hệ">
+              <button
+                className={nutNho + " mb-2"}
+                onClick={() => setFormLH({ uv: u, lh: null })}
+              >
+                + Thêm lần liên hệ
+              </button>
               {dsLH.length === 0 && (
                 <p className="text-gray-500">{CHUA_LIEN_HE}</p>
               )}
@@ -315,14 +320,14 @@ export default function TrangUngVien() {
                   </li>
                 ))}
               </ul>
-              <button
-                className={nutNho + " mt-2"}
-                onClick={() => setFormLH({ uv: u, lh: null })}
-              >
-                + Thêm lần liên hệ
-              </button>
             </Cot>
             <Cot ten="Lịch sử phỏng vấn">
+              <button
+                className={nutNho + " mb-2"}
+                onClick={() => setFormPV({ uv: u, pv: null })}
+              >
+                + Thêm lần phỏng vấn
+              </button>
               {dsPV.length === 0 && <p className="text-gray-500">Chưa phỏng vấn</p>}
               <ul className="space-y-2">
                 {dsPV.map((x) => (
@@ -357,12 +362,6 @@ export default function TrangUngVien() {
                   </li>
                 ))}
               </ul>
-              <button
-                className={nutNho + " mt-2"}
-                onClick={() => setFormPV({ uv: u, pv: null })}
-              >
-                + Thêm lần phỏng vấn
-              </button>
             </Cot>
             <Cot ten="Kết quả phỏng vấn">
               <select
@@ -389,15 +388,15 @@ export default function TrangUngVien() {
                 </button>
               </div>
             </Cot>
-          </div>
+          </HangCoGian>
         );
       })}
-      </div>
-      </div>
 
       {hienThi.length === 0 && (
         <p className="py-8 text-center text-gray-500">Không có ứng viên phù hợp.</p>
       )}
+      </div>
+      </div>
 
       {formUV && (
         <FormUngVien
