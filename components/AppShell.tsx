@@ -5,15 +5,25 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { homNay, khoangISO } from "@/lib/lichPV";
 import { nutChinh, nutPhu } from "@/lib/ui";
 import DangNhap from "./DangNhap";
 
+// Thứ tự và tên các mục trên menu bên trái
 const MUC = [
-  { href: "/ung-vien", ten: "I. Quản lý ứng viên" },
-  { href: "/de-xuat", ten: "II. Quản lý đề xuất tuyển dụng" },
-  { href: "/dashboard", ten: "III. Dashboard" },
-  { href: "/cau-hinh", ten: "IV. Cấu hình cài đặt" },
+  { href: "/dashboard", ten: "Dashboard" },
+  { href: "/ung-vien", ten: "Quản lý ứng viên" },
+  { href: "/lich-phong-van", ten: "Lịch phỏng vấn ứng viên" },
+  { href: "/de-xuat", ten: "Quản lý đề xuất tuyển dụng" },
+  { href: "/ho-so-da-duyet", ten: "Hồ sơ đã duyệt" },
+  { href: "/ung-vien-bi-loai", ten: "Danh sách ứng viên bị Loại" },
+  { href: "/cau-hinh", ten: "Cấu hình cài đặt" },
 ];
+
+const LINK_LICH = "/lich-phong-van";
+
+// Cứ sau chừng này mili giây thì đếm lại số cuộc phỏng vấn hôm nay (5 phút)
+const DEM_LAI_SAU = 5 * 60 * 1000;
 
 // Thời gian tối đa chờ kiểm tra đăng nhập (mili giây)
 const HET_GIO = 10000;
@@ -43,7 +53,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [loiKetNoi, setLoiKetNoi] = useState("");
   const [vanDangNhap, setVanDangNhap] = useState(false);
   const [moMenu, setMoMenu] = useState(false);
+  const [soHomNay, setSoHomNay] = useState(0); // số cuộc phỏng vấn trong hôm nay (hiện trên menu)
   const pathname = usePathname() ?? "";
+  const daDangNhap = Boolean(session);
 
   useEffect(() => {
     // Nếu kiểm tra đăng nhập quá lâu thì báo lỗi thay vì "Đang tải" mãi mãi
@@ -73,6 +85,37 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  // Đếm số cuộc phỏng vấn hôm nay để hiện huy hiệu "thông báo" trên menu.
+  // Chỉ đếm (không tải dữ liệu) nên rất nhẹ; tự đếm lại khi đổi trang, khi quay lại tab và mỗi 5 phút.
+  useEffect(() => {
+    if (!daDangNhap) return;
+    let huy = false;
+    const dem = async () => {
+      try {
+        const k = khoangISO(homNay(), homNay());
+        const { count, error } = await supabase
+          .from("phong_van")
+          .select("id", { count: "exact", head: true })
+          .gte("ngay", k.tu)
+          .lt("ngay", k.den);
+        if (!huy && !error && typeof count === "number") setSoHomNay(count);
+      } catch {
+        /* huy hiệu chỉ là phần phụ, lỗi thì bỏ qua */
+      }
+    };
+    dem();
+    const hen = setInterval(dem, DEM_LAI_SAU);
+    const khiQuayLai = () => {
+      if (document.visibilityState === "visible") dem();
+    };
+    document.addEventListener("visibilitychange", khiQuayLai);
+    return () => {
+      huy = true;
+      clearInterval(hen);
+      document.removeEventListener("visibilitychange", khiQuayLai);
+    };
+  }, [daDangNhap, pathname]);
 
   if (dangTai) return <p className="p-6 text-gray-900">Đang tải... (đang kiểm tra đăng nhập)</p>;
 
@@ -126,7 +169,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           ☰
         </button>
         <span className="font-semibold">Quản lý tuyển dụng</span>
-        <span className="w-6" />
+        {soHomNay > 0 ? (
+          <Link
+            href={LINK_LICH}
+            onClick={() => setMoMenu(false)}
+            className="rounded-full bg-amber-400 px-2.5 py-0.5 text-xs font-bold text-green-950"
+            aria-label={"Hôm nay có " + soHomNay + " cuộc phỏng vấn. Bấm để xem lịch"}
+          >
+            PV hôm nay: {soHomNay}
+          </Link>
+        ) : (
+          <span className="w-6" />
+        )}
       </div>
 
       {/* Menu bên trái */}
@@ -141,20 +195,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         <nav className="space-y-1 px-3 py-2">
           {MUC.map((m) => {
-            const dang = pathname.startsWith(m.href);
+            const dang = pathname === m.href || pathname.startsWith(m.href + "/");
             return (
               <Link
                 key={m.href}
                 href={m.href}
                 onClick={() => setMoMenu(false)}
                 className={
-                  "block rounded-lg px-3 py-2 text-sm " +
+                  "flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm " +
                   (dang
                     ? "bg-white font-semibold text-green-900"
                     : "hover:bg-green-800")
                 }
               >
-                {m.ten}
+                <span>{m.ten}</span>
+                {m.href === LINK_LICH && soHomNay > 0 && (
+                  <span
+                    className="shrink-0 rounded-full bg-amber-400 px-2 text-xs leading-5 font-bold text-green-950"
+                    title={"Hôm nay có " + soHomNay + " cuộc phỏng vấn"}
+                  >
+                    {soHomNay}
+                  </span>
+                )}
               </Link>
             );
           })}

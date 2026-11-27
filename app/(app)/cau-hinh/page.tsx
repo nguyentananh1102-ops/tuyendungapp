@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useCauHinh } from "@/lib/cauhinh";
-import { CHUA_LIEN_HE, DAT_PV } from "@/lib/kieu";
+import { CHO_PV, CHUA_LIEN_HE, DAT_PV, KHONG_DAT_PV, KQ_PV_CO_DINH, LOAI_HS, XEM_XET } from "@/lib/kieu";
 import { nutChinh, nutNho, o } from "@/lib/ui";
 
 async function luuDanhSach(khoa: string, ds: string[]): Promise<string> {
@@ -18,9 +18,9 @@ export default function TrangCauHinh() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">IV. CẤU HÌNH CÀI ĐẶT</h1>
+      <h1 className="text-xl font-bold">CẤU HÌNH CÀI ĐẶT</h1>
       <p className="text-sm text-gray-600">
-        Chỉnh sửa các danh mục lựa chọn (check list) dùng ở mục I. Mục có chữ “cố định” được
+        Chỉnh sửa các danh mục lựa chọn (check list) dùng ở mục Quản lý ứng viên và Lịch phỏng vấn ứng viên. Mục có chữ “cố định” được
         chương trình dùng để tính toán nên không đổi tên hoặc xóa được.
       </p>
 
@@ -28,14 +28,16 @@ export default function TrangCauHinh() {
       <DanhSachSua
         key={"lh-" + kqLienHe.join("|")}
         tieuDe="Kết quả liên hệ ứng viên"
-        khoaCung={CHUA_LIEN_HE}
+        khoaCung={[CHUA_LIEN_HE]}
         hienTai={kqLienHe}
         luu={(ds) => luuDanhSach("ket_qua_lien_he", ds)}
       />
       <DanhSachSua
         key={"pv-" + kqPV.join("|")}
         tieuDe="Kết quả phỏng vấn"
-        khoaCung={DAT_PV}
+        ghiChu={`Kết quả được nhập ở trang Lịch phỏng vấn ứng viên, hồ sơ tự chuyển mục theo kết quả. “${DAT_PV}”: sang Quản lý đề xuất tuyển dụng. “${KHONG_DAT_PV}” và “${LOAI_HS}”: bắt buộc nhập lý do, sang Danh sách ứng viên bị Loại. “${XEM_XET}” và các kết quả khác do bạn thêm (ví dụ “Ứng viên hủy nhu cầu”): hồ sơ quay về Quản lý ứng viên để bố trí cho vị trí khác.`}
+        khoaCung={KQ_PV_CO_DINH}
+        biCam={[CHO_PV]}
         hienTai={kqPV}
         luu={(ds) => luuDanhSach("ket_qua_phong_van", ds)}
       />
@@ -45,18 +47,23 @@ export default function TrangCauHinh() {
 
 function DanhSachSua({
   tieuDe,
+  ghiChu,
   khoaCung,
+  biCam = [],
   hienTai,
   luu,
 }: {
   tieuDe: string;
-  khoaCung: string;
+  ghiChu?: string;
+  khoaCung: string[]; // các mục cố định (không đổi tên, không xóa)
+  biCam?: string[]; // tên chương trình dùng riêng, không cho đặt trùng
   hienTai: string[];
   luu: (ds: string[]) => Promise<string>;
 }) {
-  const [ds, setDs] = useState<string[]>(
-    hienTai.includes(khoaCung) ? hienTai : [khoaCung, ...hienTai]
-  );
+  const [ds, setDs] = useState<string[]>([
+    ...khoaCung.filter((k) => !hienTai.includes(k)),
+    ...hienTai,
+  ]);
   const [moi, setMoi] = useState("");
   const [tb, setTb] = useState("");
   const [loi, setLoi] = useState("");
@@ -67,6 +74,10 @@ function DanhSachSua({
     if (!t) return;
     if (ds.includes(t)) {
       setLoi("Mục này đã có trong danh sách");
+      return;
+    }
+    if (biCam.includes(t)) {
+      setLoi(`“${t}” là tên chương trình dùng riêng, hãy đặt tên khác.`);
       return;
     }
     setLoi("");
@@ -85,6 +96,11 @@ function DanhSachSua({
       setLoi("Có hai mục trùng tên");
       return;
     }
+    const camDung = sach.find((x) => biCam.includes(x));
+    if (camDung) {
+      setLoi(`“${camDung}” là tên chương trình dùng riêng, hãy đặt tên khác.`);
+      return;
+    }
     setDang(true);
     setLoi("");
     const e = await luu(sach);
@@ -96,9 +112,10 @@ function DanhSachSua({
   return (
     <section className="space-y-3 rounded-xl bg-white p-4 shadow">
       <h2 className="font-semibold">{tieuDe}</h2>
+      {ghiChu && <p className="text-xs text-gray-600">{ghiChu}</p>}
       <ul className="space-y-2">
         {ds.map((x, i) => {
-          const cung = x === khoaCung;
+          const cung = khoaCung.includes(x);
           return (
             <li key={i} className="flex items-center gap-2">
               <input

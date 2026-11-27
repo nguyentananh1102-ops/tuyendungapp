@@ -22,6 +22,7 @@ import {
   ngayLocal,
 } from "@/lib/kieu";
 import { nhan, nutNho, o } from "@/lib/ui";
+import OChonNgay from "@/components/OChonNgay";
 
 type DX = { ung_vien_id: string; phong_ban: string | null; don_vi: string | null };
 type Diem = { ten: string; so: number };
@@ -89,6 +90,7 @@ export default function TrangDashboard() {
   const [loi, setLoi] = useState("");
   const [tu, setTu] = useState("");
   const [den, setDen] = useState("");
+  const [lanXoa, setLanXoa] = useState(0); // đổi số này để ô ngày xóa luôn chữ đang gõ dở
   const [nhom, setNhom] = useState<"don_vi" | "phong_ban">("don_vi");
 
   useEffect(() => {
@@ -164,16 +166,16 @@ export default function TrangDashboard() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">III. DASHBOARD</h1>
+      <h1 className="text-xl font-bold">DASHBOARD</h1>
 
       <div className="grid grid-cols-1 gap-3 rounded-xl bg-white p-4 shadow sm:grid-cols-3">
         <div>
           <label className={nhan}>Từ ngày</label>
-          <input className={o} type="date" value={tu} onChange={(e) => setTu(e.target.value)} />
+          <OChonNgay key={"tu" + lanXoa} value={tu} onChange={setTu} ariaLabel="Từ ngày" />
         </div>
         <div>
           <label className={nhan}>Đến ngày</label>
-          <input className={o} type="date" value={den} onChange={(e) => setDen(e.target.value)} />
+          <OChonNgay key={"den" + lanXoa} value={den} onChange={setDen} ariaLabel="Đến ngày" />
         </div>
         <div className="flex items-end">
           <button
@@ -181,6 +183,7 @@ export default function TrangDashboard() {
             onClick={() => {
               setTu("");
               setDen("");
+              setLanXoa((n) => n + 1);
             }}
           >
             Xem tất cả thời gian

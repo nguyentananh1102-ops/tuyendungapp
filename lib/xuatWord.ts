@@ -1,10 +1,28 @@
 import JSZip from "jszip";
-import { LDPT, fmtNgay, type DeXuat, type UngVien } from "./kieu";
+import {
+  LOAI_TUYEN,
+  LOAI_TUYEN_MD,
+  LY_DO_TUYEN,
+  LY_DO_TUYEN_MD,
+  danhGiaGop,
+  fmtNgay,
+  trinhDoWord,
+  type DeXuat,
+  type UngVien,
+} from "./kieu";
+import { danhGiaHienTai } from "./mauDanhGia";
 
 export type AnhThe = { base64: string; rong: number; cao: number };
 
+// Ký tự điều khiển không được phép có trong XML (có trong file là Word báo lỗi)
+const KY_TU_CAM = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
+
 const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  s
+    .replace(KY_TU_CAM, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 
 // Chuỗi nhiều dòng -> nhiều dòng trong Word
 function dongXml(v: string): string {
@@ -14,9 +32,9 @@ function dongXml(v: string): string {
     .join('</w:t><w:br/><w:t xml:space="preserve">');
 }
 
-// Ô ảnh thẻ trong file mẫu rộng khoảng 2,6 cm x 3,4 cm
-const KHUNG_RONG = 936000; // EMU
-const KHUNG_CAO = 1224000;
+// Khung ảnh thẻ trong file mẫu (ô gộp ở góc phải phía trên, cao khoảng 3,7 cm)
+const KHUNG_RONG = 1000000; // EMU, ≈ 2,8 cm
+const KHUNG_CAO = 1260000; // EMU, ≈ 3,5 cm
 
 function xmlAnh(a: AnhThe): string {
   const ti = Math.min(KHUNG_RONG / a.rong, KHUNG_CAO / a.cao);
@@ -36,6 +54,19 @@ function xmlAnh(a: AnhThe): string {
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
     `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
   );
+}
+
+// Những ô mà nếu để trống thì bỏ luôn cả dòng (đoạn văn) chứa nó, tránh để lại dấu "+" lẻ loi
+const O_BO_DONG_NEU_TRONG = ["NGUOI_PV_2"];
+
+// Xóa cả đoạn văn <w:p> chứa ô [[khoa]]
+function boDoanChua(xml: string, khoa: string): string {
+  const dau = xml.indexOf(`[[${khoa}]]`);
+  if (dau < 0) return xml;
+  const a = Math.max(xml.lastIndexOf("<w:p ", dau), xml.lastIndexOf("<w:p>", dau));
+  const cuoi = xml.indexOf("</w:p>", dau);
+  if (a < 0 || cuoi < 0) return xml;
+  return xml.slice(0, a) + xml.slice(cuoi + "</w:p>".length);
 }
 
 // Điền dữ liệu vào file mẫu (dạng byte) và trả về file Word mới
@@ -87,33 +118,86 @@ export async function taoFileWord(
     xml = xml.split(oAnh).join('<w:r><w:t xml:space="preserve">Ảnh thẻ</w:t></w:r>');
   }
 
-  // 2. Các ô chữ
-  for (const [khoa, giaTri] of Object.entries(du)) {
-    const o = `<w:t xml:space="preserve">[[${khoa}]]</w:t>`;
-    xml = xml.split(o).join(`<w:t xml:space="preserve">${dongXml(giaTri)}</w:t>`);
+  // 2. Dòng nào thuộc loại "trống thì bỏ cả dòng" thì bỏ trước
+  for (const k of O_BO_DONG_NEU_TRONG) {
+    if (!(du[k] ?? "").trim()) xml = boDoanChua(xml, k);
   }
-  // Ô nào chưa có dữ liệu thì để trống
-  xml = xml.replace(/\[\[[A-Z_0-9]+\]\]/g, "");
+
+  // 3. Các ô chữ: thay tất cả trong một lượt (chữ người dùng nhập có dạng [[...]] cũng không bị thay lần nữa).
+  // Ô nào chưa có dữ liệu thì để trống.
+  xml = xml.replace(
+    /<w:t>([^<]*\[\[[A-Z_0-9]+\]\][^<]*)<\/w:t>/g,
+    '<w:t xml:space="preserve">$1</w:t>'
+  );
+  xml = xml.replace(/\[\[([A-Z_0-9]+)\]\]/g, (_m: string, khoa: string) =>
+    dongXml(du[khoa] ?? "")
+  );
 
   zip.file("word/document.xml", xml, { createFolders: false });
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
 const ghep = (a: (string | null | undefined)[], noi: string) =>
-  a.filter((x) => x && x.trim()).join(noi);
+  a
+    .map((x) => (x ?? "").trim())
+    .filter(Boolean)
+    .join(noi);
+
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+// Thêm dấu đầu dòng ("+ ") cho từng dòng, trừ dòng đã tự có dấu đầu dòng (+, -, •, *); bỏ dòng trống
+export function themDauDong(v: string | null | undefined, dau = "+ "): string {
+  return (v ?? "")
+    .split(/\r?\n/)
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .map((d) => (/^[+\-•*–—]/.test(d) ? d : dau + d))
+    .join("\n");
+}
+
+// "…/11/2026": chỉ nhập tháng và năm, ngày để trống cho người ký tự điền
+export function ngayThangNam(thang: string | undefined, nam: string | undefined, nay: Date): string {
+  const t = (thang ?? "").replace(/\D/g, "");
+  const n = (nam ?? "").replace(/\D/g, "");
+  const th = t === "" ? "…" : Number(t) >= 1 && Number(t) <= 12 ? p2(Number(t)) : t;
+  return `…/${th}/${n || String(nay.getFullYear())}`;
+}
+
+// "10.500.000 VNĐ/tháng." — mức lương chữ (ví dụ "Thỏa thuận") thì không ghép đơn vị tính
+function luongThang(luong: string | null, donVi: string | null): string {
+  const l = (luong ?? "").trim();
+  if (!l) return "";
+  if (!/\d/.test(l)) return l;
+  return `${l} ${(donVi ?? "").trim()}/tháng.`.replace(/\s+\//, "/");
+}
+
+function luongDeXuat(luong: string | null, donVi: string | null): string {
+  const l = (luong ?? "").trim();
+  if (!l) return "";
+  if (!/\d/.test(l)) return l;
+  return `${l} ${(donVi ?? "").trim()}`.trim();
+}
 
 // Gom dữ liệu ứng viên + đề xuất thành các ô của file mẫu
 export function duLieuWord(
   uv: UngVien,
-  dx: Omit<DeXuat, "id" | "ung_vien_id">
+  dx: Omit<DeXuat, "id" | "ung_vien_id">,
+  nay: Date = new Date()
 ): Record<string, string> {
   const b = dx.bo_sung ?? {};
-  return {
-    DON_VI: dx.don_vi ?? "",
-    PHONG_BAN: dx.phong_ban ?? "",
-    VI_TRI: dx.vi_tri ?? "",
-    HO_TEN_HOA: uv.ho_ten.toUpperCase(),
-    GIOI_TINH: b.gioi_tinh ?? "",
+  const dg = danhGiaHienTai(b);
+  const ban = ghep([dx.phong_ban, dx.don_vi], " - ");
+  const ngayNhanViec = ngayThangNam(b.nv_thang, b.nv_nam, nay);
+  const ngayLap = `…/${p2(nay.getMonth() + 1)}/${nay.getFullYear()}`;
+
+  const r: Record<string, string> = {
+    VI_TRI: (dx.vi_tri ?? "").trim(),
+    VI_TRI_BAN: ghep([dx.vi_tri, ban], " - "),
+    BAN: ban,
+    NGAY_LAP: ngayLap,
+    HO_TEN: uv.ho_ten.trim(),
+    HO_TEN_HOA: uv.ho_ten.trim().toUpperCase(),
+    GIOI_TINH: uv.gioi_tinh || b.gioi_tinh || "",
     NGAY_SINH: fmtNgay(uv.ngay_sinh),
     NOI_SINH: b.noi_sinh ?? "",
     QUE_QUAN: b.que_quan ?? "",
@@ -126,22 +210,38 @@ export function duLieuWord(
     DIEN_THOAI: uv.sdt ?? "",
     CHIEU_CAO: b.chieu_cao ?? "",
     CAN_NANG: b.can_nang ?? "",
-    CHUYEN_MON: ghep([uv.trinh_do, uv.chuyen_nganh], " - "),
-    HOC_VAN:
-      uv.trinh_do === LDPT
-        ? uv.hoc_van ?? ""
-        : ghep([uv.truong, uv.nam_tot_nghiep, uv.xep_loai], " - "),
-    QUA_TRINH: uv.kinh_nghiem ?? "",
-    UU_DIEM: dx.uu_diem ?? "",
-    HAN_CHE: dx.han_che ?? "",
-    MUC_LUONG: dx.muc_luong ?? "",
-    DON_VI_TINH: dx.don_vi_tinh ?? "",
-    NGUOI_PV_1: b.nguoi_pv_1 ?? "",
-    NGUOI_PV_2: b.nguoi_pv_2 ?? "",
+    CHUYEN_MON: trinhDoWord(uv),
+    QUA_TRINH: themDauDong(uv.kinh_nghiem),
+    DANH_GIA: themDauDong(danhGiaGop(dx)),
+    NGAY_NHAN_VIEC: ngayNhanViec,
+    LUONG: luongThang(dx.muc_luong, dx.don_vi_tinh),
+    LUONG_DX: luongDeXuat(dx.muc_luong, dx.don_vi_tinh),
+    NGUOI_PV_1: (b.nguoi_pv_1 ?? "").trim(),
+    NGUOI_PV_2: (b.nguoi_pv_2 ?? "").trim(),
     NOI_O: b.noi_o ?? "",
     NOI_LAM_VIEC: b.noi_lam_viec ?? "",
     NGUOI_DE_XUAT: dx.nguoi_de_xuat ?? "",
+    DG_KIEN_THUC: dg.dg_kien_thuc.trim(),
+    DG_KY_NANG: dg.dg_ky_nang.trim(),
+    DG_THAI_DO: dg.dg_thai_do.trim(),
+    DG_LANH_DAO: dg.dg_lanh_dao.trim(),
+    DG_QUAN_TRI: dg.dg_quan_tri.trim(),
+    DG_CHUYEN_MON: dg.dg_chuyen_mon.trim(),
+    DG_MUC_TIEU: dg.dg_muc_tieu.trim(),
+    DG_SUC_KHOE: dg.dg_suc_khoe.trim(),
+    DG_CHUNG: dg.dg_chung.trim(),
   };
+
+  // Hai nhóm ô đánh dấu đầu phiếu: ☒ = đã chọn, ☐ = chưa chọn
+  const ly = b.ly_do_tuyen ?? LY_DO_TUYEN_MD;
+  LY_DO_TUYEN.forEach((t, i) => {
+    r[`LD_${i + 1}`] = t === ly ? "☒" : "☐";
+  });
+  const lo = b.loai_tuyen ?? LOAI_TUYEN_MD;
+  LOAI_TUYEN.forEach((t, i) => {
+    r[`LH_${i + 1}`] = t === lo ? "☒" : "☐";
+  });
+  return r;
 }
 
 function kichThuocAnh(dataUrl: string): Promise<{ rong: number; cao: number }> {
@@ -156,7 +256,7 @@ function kichThuocAnh(dataUrl: string): Promise<{ rong: number; cao: number }> {
 function tenKhongDau(s: string): string {
   return s
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[̀-ͯ]/g, "")
     .replace(/đ/g, "d")
     .replace(/Đ/g, "D")
     .replace(/[^A-Za-z0-9]+/g, "_")

@@ -1,34 +1,51 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useCauHinh } from "@/lib/cauhinh";
 import {
   CHUA_LIEN_HE,
-  HINH_THUC_PV,
+  MUC_HO_SO,
   type LienHe,
   type PhongVan,
   type UngVien,
   fmtNgay,
   fmtNgayGio,
   fromInputDT,
+  daChuyenMuc,
   ketQuaLienHeMoiNhat,
+  mucCuaHoSo,
   thongBaoLoi,
   ngayLocal,
   toInputDT,
   trinhDoHienThi,
 } from "@/lib/kieu";
-import { nhan, nutChinh, nutNho, nutPhu, o, oNho } from "@/lib/ui";
+import { datNgayMoLich } from "@/lib/phongVan";
+import { nhan, nutChinh, nutNho, nutPhu, o } from "@/lib/ui";
 import Modal from "@/components/Modal";
 import FormUngVien from "@/components/FormUngVien";
+import FormChuyenPV from "@/components/FormChuyenPV";
 import HangCoGian from "@/components/HangCoGian";
 import ImportUV from "@/components/ImportUV";
+import LinkCV from "@/components/LinkCV";
+import NhanKetQua from "@/components/NhanKetQua";
+import OChonNgay from "@/components/OChonNgay";
+import ThongBaoChuyen, { type ThongBao } from "@/components/ThongBaoChuyen";
 
 const KHONG_CO = "__khong_co__";
 
 // Bố cục bảng trên màn hình lớn; màn hình nhỏ tự chuyển thành thẻ xếp dọc
 const LUOI =
-  "xl:grid xl:grid-cols-[70px_100px_1.15fr_1.15fr_1fr_1.4fr_1.4fr_125px_60px] xl:gap-3";
+  "xl:grid xl:grid-cols-[84px_100px_1.15fr_1.15fr_1fr_1.4fr_1.4fr_140px_60px] xl:gap-3";
+
+// Nút "Chuyển phỏng vấn" trên mỗi dòng (nhỏ gọn để dòng không cao quá 88px)
+const nutChuyen =
+  "rounded bg-green-700 px-2 py-1 text-xs font-medium text-white hover:bg-green-800";
+
+// Một dòng ứng viên cao tối đa 88px (xem HangCoGian): nén khoảng đệm và cỡ chữ trên màn hình bảng
+const HANG =
+  "space-y-3 p-4 text-sm xl:space-y-0 xl:py-2 xl:text-[13px] xl:leading-[18px] ";
 
 function Cot({ ten, children }: { ten: string; children: React.ReactNode }) {
   return (
@@ -51,6 +68,7 @@ export default function TrangUngVien() {
 
   const [tu, setTu] = useState("");
   const [den, setDen] = useState("");
+  const [lanXoa, setLanXoa] = useState(0); // đổi số này để ô ngày xóa luôn chữ đang gõ dở
   const [locLH, setLocLH] = useState("");
   const [locPV, setLocPV] = useState("");
   const [tim, setTim] = useState("");
@@ -58,7 +76,9 @@ export default function TrangUngVien() {
   const [formUV, setFormUV] = useState<UngVien | "moi" | null>(null);
   const [moImport, setMoImport] = useState(false);
   const [formLH, setFormLH] = useState<{ uv: UngVien; lh: LienHe | null } | null>(null);
-  const [formPV, setFormPV] = useState<{ uv: UngVien; pv: PhongVan | null } | null>(null);
+  const [chuyen, setChuyen] = useState<UngVien[] | null>(null); // các hồ sơ đang được chuyển sang Lịch phỏng vấn
+  const [chon, setChon] = useState<Set<string>>(new Set()); // các hồ sơ đang được tích chọn
+  const [tb, setTb] = useState<ThongBao | null>(null);
 
   const taiLai = () => setLan((l) => l + 1);
 
@@ -103,13 +123,53 @@ export default function TrangUngVien() {
     return m;
   }, [pv]);
 
+  // Gợi ý vị trí phỏng vấn: các vị trí đã từng phỏng vấn và các vị trí ứng viên đã ứng tuyển
   const goiYViTri = useMemo(
-    () => Array.from(new Set(pv.map((x) => (x.vi_tri ?? "").trim()).filter(Boolean))),
+    () =>
+      Array.from(
+        new Set(
+          [...pv.map((x) => x.vi_tri), ...ds.map((u) => u.vi_tri_ung_tuyen)]
+            .map((x) => (x ?? "").trim())
+            .filter(Boolean)
+        )
+      ),
+    [pv, ds]
+  );
+
+  // Tên những người đã từng được ghi là "Người phỏng vấn" (gợi ý khi nhập, đỡ gõ lại)
+  const goiYNguoiPV = useMemo(
+    () =>
+      Array.from(new Set(pv.map((x) => (x.nguoi_phong_van ?? "").trim()).filter(Boolean))),
     [pv]
   );
 
+  // Ở đây chỉ còn hồ sơ mới / chưa phân bổ và hồ sơ "Đang xem xét". Hồ sơ đã chuyển sang Lịch phỏng vấn (chờ kết quả),
+  // Quản lý đề xuất (Đạt phỏng vấn) hoặc Danh sách bị Loại không hiện ở đây nữa
+  // (nhưng ds vẫn giữ đủ để kiểm tra trùng số điện thoại khi import).
+  const dsMuc = useMemo(() => ds.filter((u) => !daChuyenMuc(u)), [ds]);
+  const nhomChuyen = [
+    {
+      so: ds.filter((u) => mucCuaHoSo(u.ket_qua_pv) === "lich").length,
+      chu: "hồ sơ chờ kết quả phỏng vấn",
+      href: MUC_HO_SO.lich.href,
+      ten: "Lịch phỏng vấn",
+    },
+    {
+      so: ds.filter((u) => mucCuaHoSo(u.ket_qua_pv) === "de-xuat").length,
+      chu: "hồ sơ Đạt phỏng vấn",
+      href: MUC_HO_SO["de-xuat"].href,
+      ten: "Quản lý đề xuất",
+    },
+    {
+      so: ds.filter((u) => mucCuaHoSo(u.ket_qua_pv) === "bi-loai").length,
+      chu: "hồ sơ bị loại",
+      href: MUC_HO_SO["bi-loai"].href,
+      ten: "Danh sách bị Loại",
+    },
+  ].filter((x) => x.so > 0);
+
   const k = tim.trim().toLowerCase();
-  const hienThi = ds.filter((u) => {
+  const hienThi = dsMuc.filter((u) => {
     const ngay = ngayLocal(u.ngay_ung_tuyen);
     if (tu && ngay < tu) return false;
     if (den && ngay > den) return false;
@@ -118,7 +178,7 @@ export default function TrangUngVien() {
     if (locPV && locPV !== KHONG_CO && u.ket_qua_pv !== locPV) return false;
     if (
       k &&
-      ![u.ho_ten, u.sdt, u.ma_uv, u.dia_chi].some((x) =>
+      ![u.ho_ten, u.sdt, u.ma_uv, u.dia_chi, u.vi_tri_ung_tuyen, u.nguon].some((x) =>
         (x ?? "").toLowerCase().includes(k)
       )
     )
@@ -126,13 +186,56 @@ export default function TrangUngVien() {
     return true;
   });
 
-  async function doiKQPV(id: string, v: string) {
-    const { error } = await supabase
-      .from("ung_vien")
-      .update({ ket_qua_pv: v || null })
-      .eq("id", id);
-    if (error) setLoi(thongBaoLoi(error.message));
-    else taiLai();
+  // Các hồ sơ đang hiện trên màn hình mà người dùng đã tích chọn (hồ sơ bị ẩn bởi bộ lọc không bị chuyển nhầm)
+  const dsChon = hienThi.filter((u) => chon.has(u.id));
+  const tatCa = hienThi.length > 0 && dsChon.length === hienThi.length;
+
+  function doiChon(id: string) {
+    setChon((c) => {
+      const m = new Set(c);
+      if (m.has(id)) m.delete(id);
+      else m.add(id);
+      return m;
+    });
+  }
+
+  function chonTatCa() {
+    setChon((c) => {
+      const m = new Set(c);
+      for (const u of hienThi) {
+        if (tatCa) m.delete(u.id);
+        else m.add(u.id);
+      }
+      return m;
+    });
+  }
+
+  // Chuyển hồ sơ xong: báo kết quả, có nút Hoàn tác và liên kết mở đúng ngày phỏng vấn ở Lịch phỏng vấn
+  function daChuyenXong(dsUV: UngVien[], ngay: string, hoanTac: () => Promise<string>) {
+    const khi = fmtNgayGio(ngay);
+    setChuyen(null);
+    setChon(new Set());
+    setTb({
+      noiDung:
+        dsUV.length === 1
+          ? `Đã chuyển hồ sơ ${dsUV[0].ho_ten} sang Lịch phỏng vấn ứng viên — lịch lúc ${khi}.`
+          : `Đã chuyển ${dsUV.length} hồ sơ sang Lịch phỏng vấn ứng viên — lịch lúc ${khi}.`,
+      lienKet: {
+        href: MUC_HO_SO.lich.href,
+        chu: "Mở Lịch phỏng vấn",
+        khiBam: () => datNgayMoLich(ngayLocal(ngay)),
+      },
+      hoanTac: async () => {
+        const e = await hoanTac();
+        if (e) {
+          setLoi(e);
+          return;
+        }
+        setTb(null);
+        taiLai();
+      },
+    });
+    taiLai();
   }
 
   async function xoaUV(u: UngVien) {
@@ -154,25 +257,25 @@ export default function TrangUngVien() {
     else taiLai();
   }
 
-  async function xoaPV(x: PhongVan) {
-    if (!confirm("Xóa lần phỏng vấn này?")) return;
-    const { error } = await supabase.from("phong_van").delete().eq("id", x.id);
-    if (error) setLoi(thongBaoLoi(error.message));
-    else taiLai();
-  }
-
   function xoaLoc() {
     setTu("");
     setDen("");
+    setLanXoa((n) => n + 1);
     setLocLH("");
     setLocPV("");
     setTim("");
   }
 
   return (
-    <div className="space-y-4 xl:flex xl:h-[calc(100vh-3rem)] xl:flex-col xl:gap-4 xl:space-y-0">
+    <div
+      className={
+        "space-y-4 xl:flex xl:h-[calc(100vh-3rem)] xl:flex-col xl:gap-4 xl:space-y-0" +
+        // chừa chỗ cho thanh "Đã chọn … hồ sơ" nằm cố định ở cuối màn hình (điện thoại, máy tính bảng)
+        (dsChon.length > 0 ? " pb-28 xl:pb-0" : "")
+      }
+    >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold">I. QUẢN LÝ ỨNG VIÊN</h1>
+        <h1 className="text-xl font-bold">QUẢN LÝ ỨNG VIÊN</h1>
         <div className="flex flex-wrap gap-2">
           <button className={nutPhu} onClick={() => setMoImport(true)}>
             Import hồ sơ ứng viên
@@ -183,15 +286,42 @@ export default function TrangUngVien() {
         </div>
       </div>
 
+      <p className="shrink-0 text-sm text-gray-600">
+        Gồm hồ sơ mới đăng ký, chưa phân bổ và hồ sơ đã phỏng vấn nhưng còn xem xét cho vị trí khác. Tích chọn hồ sơ rồi
+        bấm “Chuyển phỏng vấn” để đưa sang{" "}
+        <Link className="text-green-700 underline" href={MUC_HO_SO.lich.href}>
+          Lịch phỏng vấn ứng viên
+        </Link>
+        ; kết quả phỏng vấn nhập ở đó.
+      </p>
+
+      <ThongBaoChuyen tb={tb} dat={setTb} />
+
+      {/* Thanh thao tác khi đã tích chọn hồ sơ. Điện thoại / máy tính bảng: luôn nằm ở cuối màn hình để không phải
+          cuộn ngược lên tìm nút; màn hình lớn (từ 1280px): nằm ngay trên bộ lọc như bình thường. */}
+      {dsChon.length > 0 && (
+        <div className="fixed inset-x-3 bottom-3 z-30 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900 shadow-lg lg:right-6 lg:left-[17.5rem] xl:static xl:z-auto xl:shadow-none">
+          <span>
+            Đã chọn <b>{dsChon.length}</b> hồ sơ
+          </span>
+          <button className={nutChinh} onClick={() => setChuyen(dsChon)}>
+            Chuyển phỏng vấn ({dsChon.length})
+          </button>
+          <button className={nutNho} onClick={() => setChon(new Set())}>
+            Bỏ chọn
+          </button>
+        </div>
+      )}
+
       {/* Bộ lọc */}
       <div className="grid shrink-0 grid-cols-1 gap-3 rounded-xl bg-white p-4 shadow sm:grid-cols-2 xl:grid-cols-5">
         <div>
           <label className={nhan}>Ứng tuyển từ ngày</label>
-          <input className={o} type="date" value={tu} onChange={(e) => setTu(e.target.value)} />
+          <OChonNgay key={"tu" + lanXoa} value={tu} onChange={setTu} ariaLabel="Ứng tuyển từ ngày" />
         </div>
         <div>
           <label className={nhan}>đến ngày</label>
-          <input className={o} type="date" value={den} onChange={(e) => setDen(e.target.value)} />
+          <OChonNgay key={"den" + lanXoa} value={den} onChange={setDen} ariaLabel="Ứng tuyển đến ngày" />
         </div>
         <div>
           <label className={nhan}>Kết quả liên hệ</label>
@@ -206,17 +336,19 @@ export default function TrangUngVien() {
           <label className={nhan}>Kết quả phỏng vấn</label>
           <select className={o} value={locPV} onChange={(e) => setLocPV(e.target.value)}>
             <option value="">Tất cả</option>
-            <option value={KHONG_CO}>Chưa có kết quả</option>
-            {kqPV.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
+            <option value={KHONG_CO}>Chưa có kết quả (gồm hồ sơ mới)</option>
+            {kqPV
+              .filter((t) => mucCuaHoSo(t) === "ung-vien")
+              .map((t) => (
+                <option key={t}>{t}</option>
+              ))}
           </select>
         </div>
         <div>
           <label className={nhan}>Tìm nhanh</label>
           <input
             className={o}
-            placeholder="Tên, SĐT, mã UV..."
+            placeholder="Tên, SĐT, mã UV, vị trí..."
             value={tim}
             onChange={(e) => setTim(e.target.value)}
           />
@@ -226,8 +358,33 @@ export default function TrangUngVien() {
             Xóa bộ lọc
           </button>
           <span className="ml-3 text-sm text-gray-600">
-            Hiển thị {hienThi.length} / {ds.length} ứng viên
+            Hiển thị {hienThi.length} / {dsMuc.length} ứng viên
           </span>
+          <label className="ml-3 inline-flex items-center gap-1.5 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-green-700"
+              checked={tatCa}
+              disabled={hienThi.length === 0}
+              onChange={chonTatCa}
+            />
+            Chọn tất cả ({hienThi.length})
+          </label>
+          {nhomChuyen.length > 0 && (
+            <span className="ml-3 text-xs text-gray-500">
+              Đã chuyển khỏi danh sách này:{" "}
+              {nhomChuyen.map((x, i) => (
+                <span key={x.href}>
+                  {i > 0 && ", "}
+                  {x.so} {x.chu} (
+                  <Link className="text-green-700 underline" href={x.href}>
+                    {x.ten}
+                  </Link>
+                  )
+                </span>
+              ))}
+            </span>
+          )}
         </div>
       </div>
 
@@ -250,7 +407,7 @@ export default function TrangUngVien() {
         <div>Kinh nghiệm làm việc</div>
         <div>Lịch sử liên hệ</div>
         <div>Lịch sử phỏng vấn</div>
-        <div>Kết quả phỏng vấn</div>
+        <div>Chuyển phỏng vấn</div>
         <div>Thao tác</div>
       </div>
 
@@ -258,18 +415,26 @@ export default function TrangUngVien() {
         const dsLH = lhTheoUV.get(u.id) ?? [];
         const dsPV = pvTheoUV.get(u.id) ?? [];
         return (
-          <HangCoGian
-            key={u.id}
-            className={"space-y-3 p-4 text-sm xl:space-y-0 " + LUOI}
-          >
+          <HangCoGian key={u.id} className={HANG + LUOI}>
             <Cot ten="Mã UV">
-              <span className="font-mono">{u.ma_uv}</span>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0 accent-green-700"
+                  checked={chon.has(u.id)}
+                  onChange={() => doiChon(u.id)}
+                  aria-label={"Chọn " + u.ho_ten}
+                />
+                <span className="font-mono">{u.ma_uv}</span>
+              </label>
             </Cot>
             <Cot ten="Thời gian ứng tuyển">{fmtNgayGio(u.ngay_ung_tuyen)}</Cot>
             <Cot ten="Thông tin ứng viên">
-              <p className="font-bold">{u.ho_ten}</p>
+              <p>
+                <span className="font-bold">{u.ho_ten}</span>
+                {u.gioi_tinh && <span className="text-gray-600"> ({u.gioi_tinh})</span>}
+              </p>
               {u.ngay_sinh && <p>Ngày sinh: {fmtNgay(u.ngay_sinh)}</p>}
-              {u.dia_chi && <p>Địa chỉ: {u.dia_chi}</p>}
               {u.sdt && (
                 <p>
                   SĐT:{" "}
@@ -278,6 +443,11 @@ export default function TrangUngVien() {
                   </a>
                 </p>
               )}
+              {u.dia_chi && <p>Địa chỉ: {u.dia_chi}</p>}
+              {u.vi_tri_ung_tuyen && <p>Ứng tuyển: {u.vi_tri_ung_tuyen}</p>}
+              {u.muc_luong_mong_doi && <p>Lương mong đợi: {u.muc_luong_mong_doi}</p>}
+              {u.nguon && <p>Nguồn: {u.nguon}</p>}
+              <LinkCV cv={u.cv_url} />
             </Cot>
             <Cot ten="Trình độ chuyên môn">{trinhDoHienThi(u)}</Cot>
             <Cot ten="Kinh nghiệm làm việc">
@@ -285,7 +455,7 @@ export default function TrangUngVien() {
             </Cot>
             <Cot ten="Lịch sử liên hệ">
               <button
-                className={nutNho + " mb-2"}
+                className={nutNho + " mb-2 xl:mb-1"}
                 onClick={() => setFormLH({ uv: u, lh: null })}
               >
                 + Thêm lần liên hệ
@@ -322,61 +492,41 @@ export default function TrangUngVien() {
               </ul>
             </Cot>
             <Cot ten="Lịch sử phỏng vấn">
-              <button
-                className={nutNho + " mb-2"}
-                onClick={() => setFormPV({ uv: u, pv: null })}
-              >
-                + Thêm lần phỏng vấn
-              </button>
               {dsPV.length === 0 && <p className="text-gray-500">Chưa phỏng vấn</p>}
               <ul className="space-y-2">
                 {dsPV.map((x) => (
-                  <li key={x.id} className="flex items-start justify-between gap-1">
-                    <span>
-                      <span className="font-medium">{fmtNgayGio(x.ngay)}</span>
-                      {x.hinh_thuc ? " • " + x.hinh_thuc : ""}
-                      {x.vi_tri && <span className="block">Vị trí: {x.vi_tri}</span>}
-                      <span className="block">
-                        Kết quả: {x.ket_qua || "Chưa có kết quả"}
-                      </span>
-                      {x.nhan_xet && (
-                        <span className="block text-gray-600">Ghi chú: {x.nhan_xet}</span>
-                      )}
-                    </span>
-                    <span className="flex shrink-0 gap-1">
-                      <button
-                        className="text-gray-500 hover:text-green-700"
-                        title="Sửa"
-                        onClick={() => setFormPV({ uv: u, pv: x })}
-                      >
-                        ✎
-                      </button>
-                      <button
-                        className="text-gray-500 hover:text-red-600"
-                        title="Xóa"
-                        onClick={() => xoaPV(x)}
-                      >
-                        ✕
-                      </button>
-                    </span>
+                  <li key={x.id}>
+                    <span className="font-medium">{fmtNgayGio(x.ngay)}</span>
+                    {x.hinh_thuc ? " • " + x.hinh_thuc : ""}
+                    {x.vi_tri && <span className="block">Vị trí: {x.vi_tri}</span>}
+                    {x.nguoi_phong_van && (
+                      <span className="block">Người phỏng vấn: {x.nguoi_phong_van}</span>
+                    )}
+                    <span className="block">Kết quả: {x.ket_qua || "Chưa có kết quả"}</span>
+                    {x.nhan_xet && (
+                      <span className="block text-gray-600">Ghi chú: {x.nhan_xet}</span>
+                    )}
                   </li>
                 ))}
               </ul>
             </Cot>
-            <Cot ten="Kết quả phỏng vấn">
-              <select
-                className={oNho}
-                value={u.ket_qua_pv ?? ""}
-                onChange={(e) => doiKQPV(u.id, e.target.value)}
-              >
-                <option value="">— Chưa có —</option>
-                {kqPV.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
+            <Cot ten="Chuyển phỏng vấn">
+              <p className="mb-1">
+                {u.ket_qua_pv ? (
+                  <NhanKetQua kq={u.ket_qua_pv} />
+                ) : (
+                  // Hồ sơ mới: "Chưa phỏng vấn". Hồ sơ đã từng phỏng vấn nhưng được đưa về đây (khôi phục, trả về): "Chưa có kết quả"
+                  <span className="text-xs text-gray-500">
+                    {dsPV.length > 0 ? "Chưa có kết quả" : "Chưa phỏng vấn"}
+                  </span>
+                )}
+              </p>
+              <button className={nutChuyen} onClick={() => setChuyen([u])}>
+                Chuyển phỏng vấn
+              </button>
             </Cot>
             <Cot ten="Thao tác">
-              <div className="flex gap-2 xl:flex-col">
+              <div className="flex gap-2 xl:flex-col xl:gap-1">
                 <button className={nutNho} onClick={() => setFormUV(u)}>
                   Sửa
                 </button>
@@ -401,7 +551,6 @@ export default function TrangUngVien() {
       {formUV && (
         <FormUngVien
           uv={formUV === "moi" ? null : formUV}
-          kqPV={kqPV}
           dong={() => setFormUV(null)}
           xong={() => {
             setFormUV(null);
@@ -433,17 +582,13 @@ export default function TrangUngVien() {
         />
       )}
 
-      {formPV && (
-        <FormPhongVan
-          uv={formPV.uv}
-          pv={formPV.pv}
-          kq={kqPV}
+      {chuyen && (
+        <FormChuyenPV
+          ds={chuyen}
           goiY={goiYViTri}
-          dong={() => setFormPV(null)}
-          xong={() => {
-            setFormPV(null);
-            taiLai();
-          }}
+          goiYNguoi={goiYNguoiPV}
+          dong={() => setChuyen(null)}
+          xong={({ ngay, hoanTac }) => daChuyenXong(chuyen, ngay, hoanTac)}
         />
       )}
     </div>
@@ -523,124 +668,6 @@ function FormLienHe({
             value={noiDung}
             onChange={(e) => setNoiDung(e.target.value)}
             placeholder="Ví dụ: hẹn gọi lại chiều mai"
-          />
-        </div>
-        {loi && <p className="text-sm text-red-600">{loi}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={dong} className={nutPhu}>
-            Hủy
-          </button>
-          <button disabled={dang} className={nutChinh}>
-            {dang ? "Đang lưu..." : "Lưu"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function FormPhongVan({
-  uv,
-  pv,
-  kq,
-  goiY,
-  dong,
-  xong,
-}: {
-  uv: UngVien;
-  pv: PhongVan | null;
-  kq: string[];
-  goiY: string[];
-  dong: () => void;
-  xong: () => void;
-}) {
-  const [ngay, setNgay] = useState(toInputDT(pv?.ngay ?? null));
-  const [hinhThuc, setHinhThuc] = useState(pv?.hinh_thuc ?? "Trực tiếp");
-  const [viTri, setViTri] = useState(pv?.vi_tri ?? "");
-  const [ketQua, setKetQua] = useState(pv?.ket_qua ?? "");
-  const [ghiChu, setGhiChu] = useState(pv?.nhan_xet ?? "");
-  const [loi, setLoi] = useState("");
-  const [dang, setDang] = useState(false);
-
-  async function gui(e: React.FormEvent) {
-    e.preventDefault();
-    setDang(true);
-    setLoi("");
-    const du = {
-      ung_vien_id: uv.id,
-      ngay: fromInputDT(ngay),
-      hinh_thuc: hinhThuc,
-      vi_tri: viTri.trim() || null,
-      ket_qua: ketQua || null,
-      nhan_xet: ghiChu.trim() || null,
-    };
-    const { error } = pv
-      ? await supabase.from("phong_van").update(du).eq("id", pv.id)
-      : await supabase.from("phong_van").insert(du);
-    setDang(false);
-    if (error) {
-      setLoi(thongBaoLoi(error.message));
-      return;
-    }
-    xong();
-  }
-
-  return (
-    <Modal
-      tieuDe={(pv ? "Sửa" : "Thêm") + " lần phỏng vấn — " + uv.ho_ten}
-      dong={dong}
-    >
-      <form onSubmit={gui} className="space-y-3">
-        <div>
-          <label className={nhan}>Ngày giờ phỏng vấn</label>
-          <input
-            className={o}
-            type="datetime-local"
-            value={ngay}
-            onChange={(e) => setNgay(e.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <label className={nhan}>Hình thức phỏng vấn</label>
-          <select className={o} value={hinhThuc} onChange={(e) => setHinhThuc(e.target.value)}>
-            {HINH_THUC_PV.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={nhan}>Vị trí phỏng vấn</label>
-          <input
-            className={o}
-            list="gy-vi-tri-pv"
-            value={viTri}
-            onChange={(e) => setViTri(e.target.value)}
-            placeholder="Ví dụ: Công nhân vận hành"
-          />
-          <datalist id="gy-vi-tri-pv">
-            {goiY.map((x) => (
-              <option key={x} value={x} />
-            ))}
-          </datalist>
-        </div>
-        <div>
-          <label className={nhan}>Kết quả phỏng vấn lần này</label>
-          <select className={o} value={ketQua} onChange={(e) => setKetQua(e.target.value)}>
-            <option value="">— Chưa có kết quả —</option>
-            {kq.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={nhan}>Ghi chú lý do (không bắt buộc)</label>
-          <textarea
-            className={o}
-            rows={2}
-            value={ghiChu}
-            onChange={(e) => setGhiChu(e.target.value)}
-            placeholder="Ví dụ: Ứng viên chưa đáp ứng kinh nghiệm, hẹn phỏng vấn lại"
           />
         </div>
         {loi && <p className="text-sm text-red-600">{loi}</p>}
