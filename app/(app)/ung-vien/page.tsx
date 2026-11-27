@@ -26,6 +26,7 @@ import { nhan, nutChinh, nutNho, nutPhu, o } from "@/lib/ui";
 import Modal from "@/components/Modal";
 import FormUngVien from "@/components/FormUngVien";
 import FormChuyenPV from "@/components/FormChuyenPV";
+import FormLoaiUV from "@/components/FormLoaiUV";
 import HangCoGian from "@/components/HangCoGian";
 import ImportUV from "@/components/ImportUV";
 import LinkCV from "@/components/LinkCV";
@@ -42,6 +43,10 @@ const LUOI =
 // Nút "Chuyển phỏng vấn" trên mỗi dòng (nhỏ gọn để dòng không cao quá 88px)
 const nutChuyen =
   "rounded bg-green-700 px-2 py-1 text-xs font-medium text-white hover:bg-green-800";
+
+// Nút "Loại hồ sơ" (sàng lọc: ứng viên đổi nguyện vọng, hồ sơ không phù hợp...): chữ đỏ gọn, nằm dưới nút Chuyển phỏng vấn
+const nutLoai =
+  "rounded border border-red-200 bg-white px-2 py-1 text-xs text-red-700 hover:bg-red-50 xl:mt-1 xl:block xl:border-0 xl:p-0 xl:underline xl:hover:bg-transparent";
 
 // Một dòng ứng viên cao tối đa 88px (xem HangCoGian): nén khoảng đệm và cỡ chữ trên màn hình bảng
 const HANG =
@@ -78,6 +83,7 @@ export default function TrangUngVien() {
   const [formLH, setFormLH] = useState<{ uv: UngVien; lh: LienHe | null } | null>(null);
   const [chuyen, setChuyen] = useState<UngVien[] | null>(null); // các hồ sơ đang được chuyển sang Lịch phỏng vấn
   const [chon, setChon] = useState<Set<string>>(new Set()); // các hồ sơ đang được tích chọn
+  const [loai, setLoai] = useState<UngVien | null>(null); // hồ sơ đang được loại ngay ở bước sàng lọc
   const [tb, setTb] = useState<ThongBao | null>(null);
 
   const taiLai = () => setLan((l) => l + 1);
@@ -238,6 +244,30 @@ export default function TrangUngVien() {
     taiLai();
   }
 
+  // Loại hồ sơ xong (bước sàng lọc): báo kết quả, có nút Hoàn tác và liên kết sang Danh sách bị Loại
+  function daLoaiXong(u: UngVien, hoanTac: () => Promise<string>) {
+    setLoai(null);
+    setChon((c) => {
+      const m = new Set(c);
+      m.delete(u.id);
+      return m;
+    });
+    setTb({
+      noiDung: `Đã loại hồ sơ ${u.ho_ten} — hồ sơ đã chuyển sang Danh sách ứng viên bị Loại.`,
+      lienKet: { href: MUC_HO_SO["bi-loai"].href, chu: "Mở Danh sách bị Loại" },
+      hoanTac: async () => {
+        const e = await hoanTac();
+        if (e) {
+          setLoi(e);
+          return;
+        }
+        setTb(null);
+        taiLai();
+      },
+    });
+    taiLai();
+  }
+
   async function xoaUV(u: UngVien) {
     if (
       !confirm(
@@ -287,12 +317,12 @@ export default function TrangUngVien() {
       </div>
 
       <p className="shrink-0 text-sm text-gray-600">
-        Gồm hồ sơ mới đăng ký, chưa phân bổ và hồ sơ đã phỏng vấn nhưng còn xem xét cho vị trí khác. Tích chọn hồ sơ rồi
-        bấm “Chuyển phỏng vấn” để đưa sang{" "}
+        Gồm hồ sơ mới đăng ký, chưa phân bổ và hồ sơ đã phỏng vấn nhưng còn xem xét cho vị trí khác. Sàng lọc hồ sơ: bấm
+        “Chuyển phỏng vấn” (có thể tích chọn nhiều hồ sơ) để đưa sang{" "}
         <Link className="text-green-700 underline" href={MUC_HO_SO.lich.href}>
           Lịch phỏng vấn ứng viên
         </Link>
-        ; kết quả phỏng vấn nhập ở đó.
+        ; hồ sơ không còn phù hợp (ví dụ ứng viên đổi nguyện vọng) thì bấm “Loại hồ sơ”.
       </p>
 
       <ThongBaoChuyen tb={tb} dat={setTb} />
@@ -407,7 +437,7 @@ export default function TrangUngVien() {
         <div>Kinh nghiệm làm việc</div>
         <div>Lịch sử liên hệ</div>
         <div>Lịch sử phỏng vấn</div>
-        <div>Chuyển phỏng vấn</div>
+        <div>Sàng lọc hồ sơ</div>
         <div>Thao tác</div>
       </div>
 
@@ -510,7 +540,7 @@ export default function TrangUngVien() {
                 ))}
               </ul>
             </Cot>
-            <Cot ten="Chuyển phỏng vấn">
+            <Cot ten="Sàng lọc hồ sơ">
               <p className="mb-1">
                 {u.ket_qua_pv ? (
                   <NhanKetQua kq={u.ket_qua_pv} />
@@ -521,9 +551,14 @@ export default function TrangUngVien() {
                   </span>
                 )}
               </p>
-              <button className={nutChuyen} onClick={() => setChuyen([u])}>
-                Chuyển phỏng vấn
-              </button>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 xl:block">
+                <button className={nutChuyen} onClick={() => setChuyen([u])}>
+                  Chuyển phỏng vấn
+                </button>
+                <button className={nutLoai} onClick={() => setLoai(u)}>
+                  Loại hồ sơ
+                </button>
+              </div>
             </Cot>
             <Cot ten="Thao tác">
               <div className="flex gap-2 xl:flex-col xl:gap-1">
@@ -580,6 +615,10 @@ export default function TrangUngVien() {
             taiLai();
           }}
         />
+      )}
+
+      {loai && (
+        <FormLoaiUV uv={loai} dong={() => setLoai(null)} xong={(hoanTac) => daLoaiXong(loai, hoanTac)} />
       )}
 
       {chuyen && (

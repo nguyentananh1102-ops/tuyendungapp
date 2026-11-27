@@ -4,6 +4,7 @@
 import { supabase } from "./supabase";
 import {
   CHO_PV,
+  LOAI_HS,
   type MucHoSo,
   type PhongVan,
   type UngVien,
@@ -202,6 +203,30 @@ export async function xoaLanPhongVan(
   const b = await supabase.from("ung_vien").update({ ket_qua_pv: null }).eq("id", uv.id);
   if (b.error) return { loi: thongBaoLoi(b.error.message), veQuanLy: false };
   return { loi: "", veQuanLy: true };
+}
+
+// Sàng lọc ở Quản lý ứng viên: loại hồ sơ ngay, không cần phỏng vấn (ví dụ ứng viên đổi nguyện vọng, không còn nhu cầu).
+// Hồ sơ chuyển sang Danh sách ứng viên bị Loại kèm lý do (bắt buộc). Hoàn tác = trả lại đúng như cũ.
+export async function loaiHoSo(uv: UngVien, lyDo: string): Promise<KetQuaChuyen> {
+  const t = lyDo.trim();
+  if (!t) return { loi: "Hãy nhập lý do loại hồ sơ.", hoanTac: KHONG_LAM_GI };
+  const cu = {
+    ket_qua_pv: uv.ket_qua_pv ?? null,
+    ly_do_loai: uv.ly_do_loai ?? null,
+    ngay_loai: uv.ngay_loai ?? null,
+  };
+  const a = await supabase
+    .from("ung_vien")
+    .update({ ket_qua_pv: LOAI_HS, ly_do_loai: t, ngay_loai: new Date().toISOString() })
+    .eq("id", uv.id);
+  if (a.error) return { loi: thongBaoLoi(a.error.message), hoanTac: KHONG_LAM_GI };
+  return {
+    loi: "",
+    hoanTac: async () => {
+      const r = await supabase.from("ung_vien").update(cu).eq("id", uv.id);
+      return r.error ? thongBaoLoi(r.error.message) : "";
+    },
+  };
 }
 
 // Trả hồ sơ đang "Chờ phỏng vấn" về Quản lý ứng viên (giữ nguyên các lần phỏng vấn đã ghi)

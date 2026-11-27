@@ -127,7 +127,7 @@ export default function TrangUngVienBiLoai() {
       </div>
       <p className="shrink-0 text-sm text-gray-600">
         Danh sách dưới đây gồm các hồ sơ có kết quả <b>{KHONG_DAT_PV}</b> hoặc <b>{LOAI_HS}</b> (nhập ở trang Lịch
-        phỏng vấn ứng viên, bắt buộc nhập lý do). Muốn đưa hồ sơ trở lại Quản lý ứng viên để bố trí cho vị trí khác
+        phỏng vấn ứng viên, hoặc bấm “Loại hồ sơ” ở Quản lý ứng viên; bắt buộc nhập lý do). Muốn đưa hồ sơ trở lại Quản lý ứng viên để bố trí cho vị trí khác
         thì bấm “Khôi phục”.
       </p>
 
